@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Finance Hub</title>
+<script>tailwind={config:{darkMode:'class'}}</script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+:root{--acc:#10b981;--acc2:#059669;--accl:#d1fae5}
+.bg-acc{background:var(--acc)}.bg-acc:hover{background:var(--acc2)}.text-acc{color:var(--acc)}.border-acc{border-color:var(--acc)}
+.bg-accl{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.navactive{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);font-weight:600}
+input,select{outline:none}input:focus,select:focus{border-color:var(--acc)!important;box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 25%,transparent)}
+.inp{width:100%;padding:.55rem .75rem;border-radius:.75rem;border:1px solid #cbd5e1;background:transparent}
+.dark .inp{border-color:#475569}.dark select option{background:#1e293b}
+.aside-x{}aside{background:var(--card)}header{background:color-mix(in srgb,var(--bg) 90%,transparent)}.card{background:var(--card);border-radius:1.25rem;padding:1.25rem;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+
+.btn{padding:.5rem .9rem;border-radius:.75rem;font-weight:600;font-size:.875rem;color:#fff}
+.btn2{padding:.5rem .9rem;border-radius:.75rem;font-size:.875rem;background:color-mix(in srgb,var(--acc) 14%,var(--card));color:inherit}
+.ib{padding:.3rem .5rem;border-radius:.5rem;font-size:.8rem}.ib:hover{background:rgba(148,163,184,.25)}
+</style></head>
+<body class="text-slate-800 dark:text-slate-100 transition-colors" style="background:var(--bg)">
+<div id="overlay" class="fixed inset-0 bg-black/40 z-30 hidden md:hidden" onclick="toggleSide()"></div>
+<aside id="side" class="fixed top-0 left-0 h-full w-64 z-40 p-4 shadow-lg -translate-x-full md:translate-x-0 transition-transform flex flex-col">
+ <div class="flex items-center gap-2 mb-6 px-2"><div class="w-9 h-9 rounded-xl bg-acc flex items-center justify-center text-white text-lg">💰</div><div class="font-bold text-lg">Finance Hub</div></div>
+ <nav id="nav" class="space-y-1"></nav>
+ <div class="mt-auto space-y-2 text-sm">
+  <button class="btn2 w-full" onclick="clearSample()">🧹 Clear Sample Data</button>
+  <button class="btn2 w-full" onclick="exportData()">⬇ Export Backup</button>
+  <button class="btn2 w-full" onclick="resetAll()">⚠ Reset Everything</button>
+ </div>
+</aside>
+<div class="md:ml-64">
+ <header class="sticky top-0 z-20 backdrop-blur px-4 py-3 flex flex-wrap items-center gap-3">
+  <button class="md:hidden btn2" onclick="toggleSide()">☰</button>
+  <div class="flex items-center gap-1 card !p-1.5 !rounded-xl">
+   <button class="ib" onclick="shiftMonth(-1)">◀</button>
+   <input type="month" id="monthSel" class="bg-transparent px-1 font-semibold" onchange="setMonth(this.value)">
+   <button class="ib" onclick="shiftMonth(1)">▶</button>
+  </div>
+  <button class="btn2" onclick="setMonth(thisMonth())">Today</button>
+  <div class="ml-auto flex items-center gap-2">
+   <div id="swatches" class="flex gap-1.5"></div>
+   <select id="curSel" class="inp !w-auto !py-1.5" onchange="S.settings.currency=this.value;save();render()"><option>R</option><option>$</option><option>€</option><option>£</option></select>
+   <button class="btn2" id="themeBtn" onclick="toggleTheme()"></button>
+  </div>
+ </header>
+ <main id="app" class="p-4 pb-16 max-w-7xl mx-auto"></main>
+</div>
+<div id="modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4"><div id="modalBox" class="card w-full max-w-md max-h-[90vh] overflow-auto"></div></div>
+
+<script>
+const KEY='financeHubV1';
+const $=s=>document.querySelector(s);
+const uid=()=>Math.random().toString(36).slice(2,10);
+const thisMonth=()=>new Date().toISOString().slice(0,7);
+const ACCENTS={Emerald:['#059669','#047857','#e6f7ef','#ffffff','#06251c','#0c3a2b'],Ocean:['#0284c7','#0369a1','#e3f2fc','#ffffff','#071f33','#0d3354'],Slate:['#475569','#334155','#eef1f5','#ffffff','#0f172a','#1e293b'],Sunset:['#ea580c','#c2410c','#fff0e3','#ffffff','#2a1409','#44210f'],Violet:['#7c3aed','#6d28d9','#f0e9ff','#ffffff','#1c1033','#2f1a57'],Pink:['#db2777','#be185d','#ffe6f3','#ffffff','#2b0a1c','#4d1434'],Rose:['#e11d48','#be123c','#ffe8ec','#ffffff','#2a0b13','#4a1522']};
+const COLORS=['#10b981','#0ea5e9','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a6','#f97316','#64748b','#84cc16'];
+let S=load(), view='dashboard', tab='expense', cur=thisMonth(), charts=[];
+function defaults(){return{settings:{theme:'light',accent:'Emerald',currency:'R',sample:false},
+ cats:{income:[{id:'i1',name:'Salary',color:'#10b981',icon:'💼'},{id:'i2',name:'Freelance',color:'#0ea5e9',icon:'💻'},{id:'i3',name:'Dividends',color:'#8b5cf6',icon:'📈'}],
+ expense:[{id:'e1',name:'Rent',color:'#ef4444',icon:'🏠'},{id:'e2',name:'Utilities',color:'#f59e0b',icon:'💡'},{id:'e3',name:'Groceries',color:'#10b981',icon:'🛒'},{id:'e4',name:'Transport',color:'#0ea5e9',icon:'🚗'},{id:'e5',name:'Entertainment',color:'#ec4899',icon:'🎬'},{id:'e6',name:'Insurance',color:'#14b8a6',icon:'🛡️'}]},months:{}}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d)return d}catch(e){}
+ const d=defaults();seed(d);return d}
+function save(){localStorage.setItem(KEY,JSON.stringify(S))}
+function blank(){return{target:0,income:[],expense:[],goals:[],lists:[{id:uid(),name:'Groceries',icon:'🛒',items:[]},{id:uid(),name:'Toiletries',icon:'🧴',items:[]},{id:uid(),name:'Trips / Special Plans',icon:'✈️',items:[]}]}}
+function M(k=cur){if(!S.months[k]){S.months[k]=blank();save()}return S.months[k]}
+function seed(d){const k=thisMonth(),d2=n=>k+'-'+String(n).padStart(2,'0');const m=blank();d.months[k]=m;d.settings.sample=true;
+ m.target=28000;
+ m.income=[{id:uid(),name:'Monthly Salary',amount:32000,date:d2(25),cat:'i1',paid:true},{id:uid(),name:'Logo design project',amount:4500,date:d2(15),cat:'i2',paid:true},{id:uid(),name:'ETF dividend',amount:850,date:d2(28),cat:'i3',paid:false}];
+ m.expense=[{id:uid(),name:'Rent',amount:9500,date:d2(1),cat:'e1',paid:true},{id:uid(),name:'Electricity prepaid',amount:1200,date:d2(5),cat:'e2',paid:true},{id:uid(),name:'Fibre internet',amount:899,date:d2(7),cat:'e2',paid:true},{id:uid(),name:'Groceries - week 1',amount:1850,date:d2(8),cat:'e3',paid:true},{id:uid(),name:'Fuel',amount:1600,date:d2(12),cat:'e4',paid:true},{id:uid(),name:'Car insurance',amount:1450,date:d2(20),cat:'e6',paid:false},{id:uid(),name:'Streaming & movies',amount:420,date:d2(18),cat:'e5',paid:false},{id:uid(),name:'Groceries - week 3',amount:1900,date:d2(22),cat:'e3',paid:false}];
+ m.goals=[{id:uid(),name:'Emergency Fund',target:10000,saved:6200},{id:uid(),name:'Pay off Credit Card',target:5000,saved:2000},{id:uid(),name:'Save for Laptop',target:15000,saved:3500}];
+ const L=m.lists;L[0].items=[{id:uid(),name:'Rice 10kg',qty:1,price:165,done:false},{id:uid(),name:'Chicken portions',qty:2,price:89.99,done:false},{id:uid(),name:'Milk 2L',qty:4,price:38.5,done:true},{id:uid(),name:'Eggs (18)',qty:2,price:62,done:true}];
+ L[1].items=[{id:uid(),name:'Toothpaste',qty:2,price:34,done:false},{id:uid(),name:'Shampoo',qty:1,price:72,done:false},{id:uid(),name:'Deodorant',qty:3,price:45,done:true}];
+ L[2].items=[{id:uid(),name:'Cape Town flights',qty:2,price:1850,done:false},{id:uid(),name:'Guesthouse (nights)',qty:3,price:1100,done:false}];}
+const cs=()=>S.settings.currency;
+const fmt=n=>cs()+' '+Number(n||0).toLocaleString('en-ZA',{minimumFractionDigits:0,maximumFractionDigits:0});
+const sum=a=>a.reduce((s,x)=>s+(+x.amount||0),0);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cat=(t,id)=>S.cats[t].find(c=>c.id===id)||{name:'Uncategorized',color:'#94a3b8',icon:'•'};
+const lt=l=>l.items.reduce((s,i)=>s+i.qty*i.price,0);
+const monthLabel=k=>new Date(k+'-01T12:00').toLocaleDateString('en-ZA',{month:'long',year:'numeric'});
+
+/* chrome */
+const NAV=[['dashboard','📊','Dashboard'],['budget','💳','Budget Planner'],['goals','🎯','Monthly Financial Goals'],['shop','🛍️','Things That I Need to Buy']];
+function chrome(){
+ $('#nav').innerHTML=NAV.map(n=>`<button onclick="go('${n[0]}')" class="w-full text-left px-3 py-2.5 rounded-xl text-sm flex gap-2 hover:bg-slate-100 dark:hover:bg-slate-700 ${view==n[0]?'navactive':''}"><span>${n[1]}</span>${n[2]}</button>`).join('');
+ $('#monthSel').value=cur;$('#curSel').value=cs();
+ $('#swatches').innerHTML=Object.entries(ACCENTS).map(([n,c])=>`<button title="${n}" onclick="setAccent('${n}')" class="w-6 h-6 rounded-full border-2 ${S.settings.accent==n?'border-slate-800 dark:border-white':'border-transparent'}" style="background:${c[0]}"></button>`).join('');
+ $('#themeBtn').textContent=S.settings.theme=='dark'?'☀ Light':'🌙 Dark';
+}
+function applyTheme(){document.documentElement.classList.toggle('dark',S.settings.theme=='dark');const a=ACCENTS[S.settings.accent]||ACCENTS.Emerald;document.documentElement.style.setProperty('--acc',a[0]);const dk=S.settings.theme=='dark',r=document.documentElement.style;r.setProperty('--acc2',a[1]);r.setProperty('--bg',dk?a[4]:a[2]);r.setProperty('--card',dk?a[5]:a[3])}
+function toggleTheme(){S.settings.theme=S.settings.theme=='dark'?'light':'dark';save();render()}
+function setAccent(n){S.settings.accent=n;save();render()}
+function toggleSide(){$('#side').classList.toggle('-translate-x-full');$('#overlay').classList.toggle('hidden')}
+function go(v){view=v;if(innerWidth<768&&!$('#side').classList.contains('-translate-x-full'))toggleSide();render()}
+function setMonth(k){if(!k)return;cur=k;render()}
+function shiftMonth(n){const d=new Date(cur+'-01T12:00');d.setMonth(d.getMonth()+n);setMonth(d.toISOString().slice(0,7))}
+
+/* modal */
+function closeModal(){$('#modal').classList.add('hidden');$('#modal').classList.remove('flex')}
+function openModal(h){$('#modalBox').innerHTML=h;$('#modal').classList.remove('hidden');$('#modal').classList.add('flex')}
+function form(title,fields,vals,onSave,saveLabel='Save'){
+ openModal(`<h3 class="text-lg font-bold mb-4">${title}</h3><form id="f" class="space-y-3">${fields.map(f=>`<label class="block text-sm"><span class="opacity-70">${f.label}</span>${f.type=='select'?`<select name="${f.k}" class="inp mt-1">${f.options.map(o=>`<option value="${esc(o[0])}" ${vals[f.k]==o[0]?'selected':''} class="text-black">${esc(o[1])}</option>`).join('')}</select>`:`<input name="${f.k}" type="${f.type||'text'}" ${f.type=='number'?'step="any" min="0"':''} value="${esc(vals[f.k]??'')}" class="inp mt-1" ${f.req===false?'':'required'}>`}</span></label>`).join('')}
+ <div class="flex justify-end gap-2 pt-2"><button type="button" class="btn2" onclick="closeModal()">Cancel</button><button class="btn bg-acc">${saveLabel}</button></div></form>`);
+ $('#f').onsubmit=e=>{e.preventDefault();const o=Object.fromEntries(new FormData(e.target));fields.forEach(f=>{if(f.type=='number')o[f.k]=parseFloat(o[f.k])||0});onSave(o);closeModal();save();render()}}
+function confirmDel(msg,fn){openModal(`<p class="mb-4">${msg}</p><div class="flex justify-end gap-2"><button class="btn2" onclick="closeModal()">Cancel</button><button class="btn bg-red-500" id="yes">Confirm</button></div>`);$('#yes').onclick=()=>{fn();closeModal();save();render()}}
+
+/* render */
+function render(){applyTheme();chrome();charts.forEach(c=>c.destroy());charts=[];M();
+ $('#app').innerHTML=`<div class="mb-4"><h1 class="text-2xl font-bold">${NAV.find(n=>n[0]==view)[2]}</h1><p class="opacity-60 text-sm">${monthLabel(cur)}${S.settings.sample?' · showing sample data':''}</p></div>`+({dashboard,budget,goals,shop}[view])();
+ if(view=='dashboard')drawCharts()}
+const bar=(p,c)=>`<div class="h-2.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden"><div class="h-full rounded-full ${c||'bg-acc'}" style="width:${Math.min(100,Math.max(0,p))}%"></div></div>`;
+const pct=(a,b)=>b>0?a/b*100:0;
+
+function dashboard(){const m=M(),inc=sum(m.income),exp=sum(m.expense),rem=inc-exp,tgt=m.target,
+ incPaid=sum(m.income.filter(x=>x.paid));
+ const paid=m.expense.filter(x=>x.paid),unpaid=m.expense.filter(x=>!x.paid);
+ const card=(t,v,sub,cls='')=>`<div class="card"><div class="text-sm opacity-60">${t}</div><div class="text-2xl font-bold mt-1 ${cls}">${v}</div><div class="text-xs opacity-60 mt-1">${sub}</div></div>`;
+ const row=x=>`<label class="flex items-center gap-3 py-2 border-b border-slate-100 dark:border-slate-700 cursor-pointer"><input type="checkbox" ${x.paid?'checked':''} onchange="togglePaid('expense','${x.id}')" class="w-4 h-4"><span class="flex-1 truncate">${cat('expense',x.cat).icon} ${esc(x.name)}<span class="block text-xs opacity-50">${x.date}</span></span><b>${fmt(x.amount)}</b></label>`;
+ const topGoal=[...m.goals].sort((a,b)=>pct(b.saved,b.target)-pct(a.saved,a.target)).filter(g=>g.saved<g.target)[0]||m.goals[0];
+ const shopTot=m.lists.reduce((s,l)=>s+lt(l),0);
+ return `<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+ ${card('Total Income',fmt(inc),fmt(incPaid)+' received','text-emerald-500')}
+ ${card('Total Expenses',fmt(exp),fmt(sum(paid))+' paid','text-red-500')}
+ ${card('Remaining Budget',fmt(rem),rem<0?'Over budget':'Income − expenses',rem<0?'text-red-500':'text-acc')}
+ <div class="card"><div class="text-sm opacity-60">Target Budget Progress</div><div class="text-2xl font-bold mt-1">${tgt?Math.round(pct(exp,tgt))+'%':'—'}</div><div class="my-2">${bar(pct(exp,tgt),exp>tgt&&tgt?'bg-red-500':'')}</div><div class="text-xs opacity-60">${tgt?fmt(exp)+' of '+fmt(tgt)+' spent':'Set a target in Budget Planner'}</div></div></div>
+ <div class="grid lg:grid-cols-2 gap-4 mt-4">
+  <div class="card"><h3 class="font-semibold mb-3">Expenses by Category</h3>${exp?'<div class="h-64"><canvas id="c1"></canvas></div>':'<p class="opacity-60 py-10 text-center">No expenses yet.</p>'}</div>
+  <div class="card"><h3 class="font-semibold mb-3">Income vs Expenses</h3><div class="h-64"><canvas id="c2"></canvas></div></div></div>
+ <div class="grid lg:grid-cols-2 gap-4 mt-4">
+  <div class="card"><h3 class="font-semibold mb-1 text-emerald-500">✅ Paid Items <span class="text-sm opacity-60">(${paid.length} · ${fmt(sum(paid))})</span></h3>${paid.map(row).join('')||'<p class="opacity-60 py-4">Nothing paid yet.</p>'}</div>
+  <div class="card"><h3 class="font-semibold mb-1 text-amber-500">⏳ Still Needs to Be Paid <span class="text-sm opacity-60">(${unpaid.length} · ${fmt(sum(unpaid))})</span></h3>${unpaid.map(row).join('')||'<p class="opacity-60 py-4">All caught up 🎉</p>'}</div></div>
+ <div class="grid lg:grid-cols-2 gap-4 mt-4">
+  <div class="card"><div class="flex justify-between mb-3"><h3 class="font-semibold">🎯 Top Goal</h3><button class="text-acc text-sm" onclick="go('goals')">View all →</button></div>
+  ${topGoal?`<div class="font-medium">${esc(topGoal.name)}</div><div class="my-2">${bar(pct(topGoal.saved,topGoal.target))}</div><div class="text-sm opacity-70">${fmt(topGoal.saved)} of ${fmt(topGoal.target)} · ${Math.round(pct(topGoal.saved,topGoal.target))}%</div>`:'<p class="opacity-60">No goals for this month.</p>'}</div>
+  <div class="card"><div class="flex justify-between mb-3"><h3 class="font-semibold">🛍️ Shopping Preview</h3><button class="text-acc text-sm" onclick="go('shop')">View lists →</button></div>
+  <div class="text-2xl font-bold">${fmt(shopTot)}</div><div class="mt-2 space-y-1 text-sm">${m.lists.map(l=>`<div class="flex justify-between"><span>${l.icon||'📝'} ${esc(l.name)}</span><span>${fmt(lt(l))}</span></div>`).join('')}</div></div></div>`}
+function togglePaid(t,id){const x=M()[t].find(i=>i.id==id);x.paid=!x.paid;save();render()}
+function drawCharts(){const m=M(),dark=S.settings.theme=='dark',tc=dark?'#cbd5e1':'#475569';Chart.defaults.color=tc;
+ const by={};m.expense.forEach(e=>{by[e.cat]=(by[e.cat]||0)+e.amount});const ids=Object.keys(by);
+ if($('#c1'))charts.push(new Chart($('#c1'),{type:'doughnut',data:{labels:ids.map(i=>cat('expense',i).name),datasets:[{data:ids.map(i=>by[i]),backgroundColor:ids.map(i=>cat('expense',i).color),borderWidth:0}]},options:{maintainAspectRatio:false,cutout:'62%',plugins:{legend:{position:'right'},tooltip:{callbacks:{label:c=>' '+fmt(c.raw)}}}}}));
+ charts.push(new Chart($('#c2'),{type:'bar',data:{labels:['Income','Expenses','Target'],datasets:[{data:[sum(m.income),sum(m.expense),m.target],backgroundColor:['#10b981','#ef4444','#94a3b8'],borderRadius:10}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>' '+fmt(c.raw)}}},scales:{y:{beginAtZero:true,grid:{color:dark?'#334155':'#e2e8f0'}},x:{grid:{display:false}}}}}))}
+
+/* budget */
+function budget(){const m=M(),list=m[tab].slice().sort((a,b)=>a.date.localeCompare(b.date));const inc=tab=='income';
+ return `<div class="card mb-4 flex flex-wrap items-center gap-3 justify-between"><div><div class="text-sm opacity-60">Monthly target budget</div><div class="text-2xl font-bold">${fmt(m.target)}</div></div>
+ <div class="flex gap-2"><button class="btn2" onclick="editTarget()">✏️ Set target</button><button class="btn2" onclick="catManager()">🏷️ Manage categories</button></div></div>
+ <div class="card"><div class="flex flex-wrap gap-2 justify-between mb-4"><div class="flex gap-1 p-1 rounded-xl bg-accl">
+ ${['expense','income'].map(t=>`<button onclick="tab='${t}';render()" class="px-4 py-1.5 rounded-lg text-sm ${tab==t?'bg-acc text-white':''}">${t=='income'?'Income':'Expenses'}</button>`).join('')}</div>
+ <button class="btn bg-acc" onclick="entryForm()">＋ Add ${inc?'income':'expense'}</button></div>
+ <div class="text-sm opacity-70 mb-2">Total: <b>${fmt(sum(list))}</b> · ${list.length} entries</div>
+ <div class="overflow-x-auto"><table class="w-full text-sm"><thead><tr class="text-left opacity-60"><th class="py-2">Item</th><th>Category</th><th>Date</th><th class="text-right">Amount</th><th>Status</th><th></th></tr></thead><tbody>
+ ${list.map(x=>{const c=cat(tab,x.cat);return `<tr class="border-t border-slate-100 dark:border-slate-700"><td class="py-2.5 font-medium">${esc(x.name)}</td><td><span class="px-2 py-0.5 rounded-full text-xs text-white whitespace-nowrap" style="background:${c.color}">${c.icon} ${esc(c.name)}</span></td><td class="whitespace-nowrap">${x.date}</td><td class="text-right whitespace-nowrap">${fmt(x.amount)}</td>
+ <td><button onclick="togglePaid('${tab}','${x.id}')" class="px-2 py-0.5 rounded-full text-xs whitespace-nowrap ${x.paid?'bg-emerald-100 text-emerald-700':'bg-amber-100 text-amber-700'}">${x.paid?(inc?'Received':'Paid'):(inc?'Expected':'Needs to be paid')}</button></td>
+ <td class="whitespace-nowrap text-right"><button class="ib" onclick="entryForm('${x.id}')">✏️</button><button class="ib" onclick="delEntry('${x.id}')">🗑️</button></td></tr>`}).join('')||'<tr><td colspan="6" class="py-8 text-center opacity-60">No entries this month yet.</td></tr>'}
+ </tbody></table></div></div>`}
+function editTarget(){form('Monthly target budget',[{k:'target',label:'Target amount',type:'number'}],{target:M().target},o=>{M().target=o.target})}
+function entryForm(id){const m=M(),e=id?m[tab].find(x=>x.id==id):null,inc=tab=='income';
+ const def=cur==thisMonth()?new Date().toISOString().slice(0,10):cur+'-01';
+ const cats=S.cats[tab];
+ form((e?'Edit ':'Add ')+(inc?'income':'expense'),[{k:'name',label:'Item name'},{k:'amount',label:'Amount',type:'number'},{k:'date',label:'Date',type:'date'},{k:'cat',label:'Category',type:'select',options:cats.map(c=>[c.id,c.icon+' '+c.name])},{k:'newcat',label:'Or type a new category (optional)',req:false},{k:'paid',label:'Status',type:'select',options:[['1',inc?'Received':'Paid'],['0',inc?'Expected':'Needs to be paid']]}],
+ e?{...e,paid:e.paid?'1':'0'}:{date:def,paid:'0',cat:cats[0]?.id},o=>{o.paid=o.paid=='1';if((o.newcat||'').trim()){const c={id:uid(),name:o.newcat.trim(),color:COLORS[S.cats[tab].length%COLORS.length],icon:'🏷️'};S.cats[tab].push(c);o.cat=c.id}delete o.newcat;if(e)Object.assign(e,o);else m[tab].push({id:uid(),...o})})}
+function delEntry(id){confirmDel('Delete this entry?',()=>{M()[tab]=M()[tab].filter(x=>x.id!=id)})}
+function catManager(){const t=tab,cl=S.cats[t];
+ openModal(`<div class="flex justify-between items-center mb-3"><h3 class="text-lg font-bold">${t=='income'?'Income':'Expense'} categories</h3><button class="btn2" onclick="closeModal()">Close</button></div>
+ <div class="flex gap-1 mb-3">${['expense','income'].map(x=>`<button onclick="tab='${x}';catManager()" class="px-3 py-1 rounded-lg text-sm ${t==x?'bg-acc text-white':'btn2'}">${x}</button>`).join('')}</div>
+ <div class="space-y-1 mb-3">${cl.map(c=>`<div class="flex items-center gap-2 py-1.5"><span class="w-4 h-4 rounded-full" style="background:${c.color}"></span><span class="flex-1">${c.icon} ${esc(c.name)}</span><button class="ib" onclick="catForm('${c.id}')">✏️</button><button class="ib" onclick="delCat('${c.id}')">🗑️</button></div>`).join('')}</div>
+ <button class="btn bg-acc w-full" onclick="catForm()">＋ New category</button>`)}
+function catForm(id){const t=tab,c=id?S.cats[t].find(x=>x.id==id):null;
+ form(c?'Edit category':'New category',[{k:'name',label:'Name'},{k:'icon',label:'Icon (emoji)',req:false},{k:'color',label:'Color',type:'color'}],c||{icon:'🏷️',color:COLORS[S.cats[t].length%COLORS.length]},o=>{o.icon=o.icon||'🏷️';if(c)Object.assign(c,o);else S.cats[t].push({id:uid(),...o});setTimeout(catManager,0)})}
+function delCat(id){confirmDel('Delete this category? Existing entries will show as Uncategorized.',()=>{S.cats[tab]=S.cats[tab].filter(c=>c.id!=id);setTimeout(catManager,0)})}
+
+/* goals */
+function goals(){const g=M().goals;
+ return `<div class="flex justify-between mb-4"><div class="opacity-70 text-sm">${g.length} goals · ${fmt(g.reduce((s,x)=>s+x.saved,0))} saved of ${fmt(g.reduce((s,x)=>s+x.target,0))}</div><button class="btn bg-acc" onclick="goalForm()">＋ New goal</button></div>
+ <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">${g.map(x=>{const p=pct(x.saved,x.target);return `<div class="card"><div class="flex justify-between items-start"><h3 class="font-semibold">${esc(x.name)}</h3><div><button class="ib" onclick="goalForm('${x.id}')">✏️</button><button class="ib" onclick="delGoal('${x.id}')">🗑️</button></div></div>
+ <div class="text-3xl font-bold my-2 ${p>=100?'text-emerald-500':''}">${Math.round(p)}%</div>${bar(p,p>=100?'bg-emerald-500':'')}
+ <div class="flex justify-between text-sm mt-2 opacity-80"><span>${fmt(x.saved)}</span><span>of ${fmt(x.target)}</span></div><div class="text-xs opacity-60">${fmt(Math.max(0,x.target-x.saved))} remaining</div>
+ <div class="flex gap-2 mt-3"><button class="btn bg-acc flex-1" onclick="contribute('${x.id}',1)">＋ Add</button><button class="btn2 flex-1" onclick="contribute('${x.id}',-1)">− Withdraw</button></div></div>`}).join('')||'<div class="card col-span-full text-center opacity-60 py-10">No goals yet — create your first one.</div>'}</div>`}
+function goalForm(id){const g=id?M().goals.find(x=>x.id==id):null;form(g?'Edit goal':'New goal',[{k:'name',label:'Goal name'},{k:'target',label:'Target amount',type:'number'},{k:'saved',label:'Current saved amount',type:'number'}],g||{saved:0},o=>{if(g)Object.assign(g,o);else M().goals.push({id:uid(),...o})})}
+function contribute(id,s){const g=M().goals.find(x=>x.id==id);form((s>0?'Add to ':'Withdraw from ')+esc(g.name),[{k:'amt',label:'Amount',type:'number'}],{},o=>{g.saved=Math.max(0,g.saved+s*o.amt)},s>0?'Add':'Withdraw')}
+function delGoal(id){confirmDel('Delete this goal?',()=>{M().goals=M().goals.filter(x=>x.id!=id)})}
+
+/* shopping */
+function shop(){const L=M().lists,gt=L.reduce((s,l)=>s+lt(l),0);
+ return `<div class="card mb-4 flex flex-wrap gap-3 justify-between items-center"><div><div class="text-sm opacity-60">Grand total · all lists</div><div class="text-2xl font-bold">${fmt(gt)}</div></div><button class="btn bg-acc" onclick="listForm()">＋ New list category</button></div>
+ <div class="grid lg:grid-cols-2 gap-4">${L.map(l=>{const bought=l.items.filter(i=>i.done&&!i.conv),bt=bought.reduce((s,i)=>s+i.qty*i.price,0);return `<div class="card flex flex-col"><div class="flex justify-between items-center mb-2"><h3 class="font-semibold text-lg">${l.icon||'📝'} ${esc(l.name)}</h3><div><button class="ib" onclick="listForm('${l.id}')">✏️</button><button class="ib" onclick="delList('${l.id}')">🗑️</button></div></div>
+ <div class="flex-1">${l.items.map(i=>`<div class="flex items-center gap-2 py-2 border-b border-slate-100 dark:border-slate-700 text-sm"><input type="checkbox" class="w-4 h-4" ${i.done?'checked':''} onchange="toggleItem('${l.id}','${i.id}')"><div class="flex-1 min-w-0 ${i.done?'line-through opacity-50':''}"><div class="truncate">${esc(i.name)} ${i.conv?'<span class="text-xs text-acc no-underline">· logged</span>':''}</div><div class="text-xs opacity-60">${i.qty} × ${fmt(i.price)}</div></div><b class="whitespace-nowrap">${fmt(i.qty*i.price)}</b><button class="ib" onclick="itemForm('${l.id}','${i.id}')">✏️</button><button class="ib" onclick="delItem('${l.id}','${i.id}')">🗑️</button></div>`).join('')||'<p class="opacity-60 text-sm py-4">No items yet.</p>'}</div>
+ <div class="flex justify-between font-bold mt-3 pt-3 border-t border-slate-200 dark:border-slate-600"><span>Total cost</span><span>${fmt(lt(l))}</span></div>
+ <div class="flex gap-2 mt-3"><button class="btn bg-acc flex-1" onclick="itemForm('${l.id}')">＋ Add item</button><button class="btn2 flex-1 ${bought.length?'':'opacity-50'}" onclick="convert('${l.id}')">➡ Convert purchased (${fmt(bt)})</button></div></div>`}).join('')}</div>`}
+function listForm(id){const l=id?M().lists.find(x=>x.id==id):null;form(l?'Edit list':'New list category',[{k:'name',label:'List name (e.g. Home Upgrades, Gifts)'},{k:'icon',label:'Icon (emoji)',req:false}],l||{icon:'📝'},o=>{o.icon=o.icon||'📝';if(l)Object.assign(l,o);else M().lists.push({id:uid(),items:[],...o})})}
+function delList(id){confirmDel('Delete this list and all its items?',()=>{M().lists=M().lists.filter(l=>l.id!=id)})}
+function itemForm(lid,id){const l=M().lists.find(x=>x.id==lid),i=id?l.items.find(x=>x.id==id):null;form(i?'Edit item':'Add item to '+esc(l.name),[{k:'name',label:'Product name'},{k:'qty',label:'Quantity',type:'number'},{k:'price',label:'Estimated unit price',type:'number'}],i||{qty:1},o=>{if(i)Object.assign(i,o);else l.items.push({id:uid(),done:false,...o})})}
+function toggleItem(lid,id){const i=M().lists.find(l=>l.id==lid).items.find(x=>x.id==id);i.done=!i.done;save();render()}
+function delItem(lid,id){const l=M().lists.find(x=>x.id==lid);l.items=l.items.filter(i=>i.id!=id);save();render()}
+function convert(lid){const m=M(),l=m.lists.find(x=>x.id==lid),b=l.items.filter(i=>i.done&&!i.conv);
+ if(!b.length){openModal('<p class="mb-4">Tick the items you have purchased first.</p><button class="btn bg-acc" onclick="closeModal()">OK</button>');return}
+ const tot=b.reduce((s,i)=>s+i.qty*i.price,0);
+ form('Convert purchased items to expense',[{k:'name',label:'Expense name'},{k:'amount',label:'Amount',type:'number'},{k:'cat',label:'Category',type:'select',options:S.cats.expense.map(c=>[c.id,c.icon+' '+c.name])}],{name:l.name+' purchases',amount:Math.round(tot),cat:(S.cats.expense.find(c=>c.name==l.name)||S.cats.expense[0])?.id},
+ o=>{m.expense.push({id:uid(),name:o.name,amount:o.amount,date:cur==thisMonth()?new Date().toISOString().slice(0,10):cur+'-01',cat:o.cat,paid:true});b.forEach(i=>i.conv=true)},'Log expense')}
+
+/* data */
+function clearSample(){confirmDel('Remove all sample data and start fresh? Your categories are kept.',()=>{const d=defaults();S.months={};S.cats=S.cats||d.cats;S.settings.sample=false})}
+function resetAll(){confirmDel('Erase EVERYTHING (entries, goals, lists, categories, theme and currency) and start completely blank?',()=>{localStorage.removeItem(KEY);S=defaults();S.settings.sample=false;cur=thisMonth();view='dashboard';tab='expense'})}
+function exportData(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));a.download='finance-hub-backup.json';a.click()}
+document.addEventListener('keydown',e=>{if(e.key=='Escape')closeModal()});
+$('#modal').addEventListener('mousedown',e=>{if(e.target.id=='modal')closeModal()});
+render();
+</script></body></html>
